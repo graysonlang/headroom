@@ -1,6 +1,6 @@
 import type { Accessor } from 'solid-js';
 import type { LookOptions } from '../src/look.js';
-import { GROUPS, type Group, type Range, SECTIONS } from '../src/options.js';
+import { type Check, GROUPS, type Group, type Range, SECTIONS } from '../src/options.js';
 import { h } from '../src/ui/dom.js';
 
 type SetOption = <K extends keyof LookOptions>(key: K, value: LookOptions[K]) => void;
@@ -39,6 +39,25 @@ function rangeRow(
   );
 }
 
+function checkRow(
+  check: Check,
+  options: Accessor<LookOptions>,
+  set: SetOption,
+  enabled: Accessor<boolean>,
+) {
+  return h(
+    'label',
+    { className: () => (enabled() ? 'check' : 'check off') },
+    h('input', {
+      type: 'checkbox',
+      checked: () => options()[check.key],
+      disabled: () => !enabled(),
+      onChange: (event: Event) => set(check.key, (event.target as HTMLInputElement).checked),
+    }),
+    check.label,
+  );
+}
+
 function groupBlock(group: Group, options: Accessor<LookOptions>, set: SetOption) {
   const toggle = group.toggle;
   const enabled = () => (toggle ? options()[toggle] : true);
@@ -59,6 +78,7 @@ function groupBlock(group: Group, options: Accessor<LookOptions>, set: SetOption
     { className: 'group' },
     title,
     group.ranges.map(r => rangeRow(r, options, set, enabled)),
+    (group.checks ?? []).map(c => checkRow(c, options, set, enabled)),
   );
 }
 

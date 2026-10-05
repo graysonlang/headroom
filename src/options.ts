@@ -16,6 +16,12 @@ export interface Range {
   unit?: string;
 }
 
+/** A switch shown under a group's sliders. */
+export interface Check {
+  key: ToggleKey;
+  label: string;
+}
+
 export interface Group {
   title: string;
   /** Look: how the lines are drawn and softened (matched, plus bloom); effects: the rest. */
@@ -23,6 +29,7 @@ export interface Group {
   /** Master switch for the group's effect; absent for always-on settings. */
   toggle?: ToggleKey;
   ranges: Range[];
+  checks?: Check[];
 }
 
 export const SECTIONS: Record<Group['section'], string> = {
@@ -32,19 +39,19 @@ export const SECTIONS: Record<Group['section'], string> = {
 
 export const GROUPS: readonly Group[] = [
   {
+    title: 'Background',
+    section: 'look',
+    ranges: [{ key: 'background', label: 'Brightness', min: 0, max: 2, step: 0.01 }],
+  },
+  {
     title: 'Lines',
     section: 'look',
     ranges: [
       { key: 'width', label: 'Width', min: 1, max: 9, step: 0.05, unit: 'px' },
       { key: 'cap', label: 'Run past edges', min: 0, max: 4, step: 0.05, unit: 'px' },
     ],
+    checks: [{ key: 'floorOver', label: 'Floor lines over walls' }],
   },
-  {
-    title: 'Background',
-    section: 'look',
-    ranges: [{ key: 'background', label: 'Brightness', min: 0, max: 2, step: 0.01 }],
-  },
-  { title: 'Floor lines over walls', section: 'look', toggle: 'floorOver', ranges: [] },
   {
     title: 'Depth cue',
     section: 'look',

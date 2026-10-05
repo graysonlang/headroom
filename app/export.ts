@@ -193,12 +193,12 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
   return h(
     'details',
     {
-      className: 'group export',
+      className: 'export',
       onToggle: (event: Event) => {
         if ((event.target as HTMLDetailsElement).open) setOpened(true);
       },
     },
-    h('summary', { className: 'group-title' }, 'Export movie'),
+    h('summary', { className: 'group-title' }, 'Export'),
     choice(
       'movie-format',
       'Format',

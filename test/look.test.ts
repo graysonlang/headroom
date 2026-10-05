@@ -91,6 +91,7 @@ test('every panel control names an option of the right type', () => {
       assert.ok(r.min < r.max, r.key);
       assert.ok(o[r.key] >= r.min && o[r.key] <= r.max, `${r.key} default in range`);
     }
+    for (const c of g.checks ?? []) assert.equal(typeof o[c.key], 'boolean', c.key);
   }
 });
 
