@@ -8,15 +8,17 @@ import {
   MOVIE_FORMATS,
   MOVIE_QUALITIES,
   MOVIE_RATES,
-  MOVIE_WIDTHS,
+  MOVIE_SCALES,
   type MovieFormatId,
   type MovieSettings,
   movieFileName,
   movieFrameCount,
   movieHeight,
+  movieWidth,
 } from '../src/movie.js';
 import type { Renderer } from '../src/render/renderer.js';
 import { h } from '../src/ui/dom.js';
+import { download } from '../src/ui/download.js';
 
 // The movie export controls. An export renders the look as it is when the export starts, offscreen
 // at the movie's size, and saves the file when it is done. The encoder, with Mediabunny, loads when
@@ -44,13 +46,6 @@ interface Saved {
 }
 
 const count = (n: number) => n.toLocaleString('en-US');
-
-function download(url: string, name: string): void {
-  const link = h('a', { href: url, download: name });
-  document.body.append(link);
-  link.click();
-  link.remove();
-}
 
 export function createExportPanel(inputs: ExportInputs): HTMLElement {
   const [settings, setSettings] = createSignal<MovieSettings>({ ...DEFAULT_MOVIE });
@@ -219,7 +214,10 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
     choice(
       'movie-size',
       'Size',
-      MOVIE_WIDTHS.map(w => ({ value: String(w), label: `${w} x ${movieHeight(w)}` })),
+      MOVIE_SCALES.map(scale => {
+        const w = movieWidth(scale);
+        return { value: String(w), label: `${scale}x (${w}x${movieHeight(w)})` };
+      }),
       () => String(settings().width),
       value => set('width', Number(value)),
     ),

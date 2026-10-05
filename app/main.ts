@@ -1,24 +1,27 @@
-import { batch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { batch, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import distortionJson from '../data/distortion.json';
 import lookJson from '../data/look.json';
 import programJson from '../data/program.json';
 import index from './index.html';
 import './styles.css';
-import { cgTimeAt, FPS, LOOP_FRAMES, passOf, SOURCE_WIDTH } from '../src/frames.js';
 import {
-  type LookData,
-  type LookOptions,
-  PRESETS,
-  presetOptions,
-  sameOptions,
-} from '../src/look.js';
+  cgTimeAt,
+  FPS,
+  frameClock,
+  LOOP_FRAMES,
+  passOf,
+  SOURCE_HEIGHT,
+  SOURCE_WIDTH,
+} from '../src/frames.js';
+import { type LookData, type LookOptions, presetOptions } from '../src/look.js';
 import { createProgram, type ProgramData } from '../src/program.js';
-import { createRenderer, type Renderer, type Sizes } from '../src/render/renderer.js';
+import { createRenderer, type Renderer } from '../src/render/renderer.js';
 import { h, mount } from '../src/ui/dom.js';
 import { type TransportIconName, transportIcon } from '../src/ui/transport-icon.js';
 import { createWarp } from '../src/warp.js';
 import { createExportPanel } from './export.js';
 import { createPanel } from './panel.js';
+import { createPresetPicker } from './presets.js';
 
 export function getFilePaths() {
   return { index };
@@ -31,6 +34,7 @@ const warp = createWarp(distortionJson);
 
 /** Stage sizes: multiples of the source's 960x720 in CSS px, or fit to the window. */
 const SIZES: { id: string; label: string; factor: number }[] = [
+  { id: '0.5', label: '0.5x', factor: 0.5 },
   { id: '1', label: '1x', factor: 1 },
   { id: '1.5', label: '1.5x', factor: 1.5 },
   { id: '2', label: '2x', factor: 2 },
@@ -39,28 +43,18 @@ const SIZES: { id: string; label: string; factor: number }[] = [
 
 const wrap = (f: number) => ((f % LOOP_FRAMES) + LOOP_FRAMES) % LOOP_FRAMES;
 
-/** The preset menu's entry for options that match no preset. */
-const CUSTOM = 'custom';
-const PRESET_OPTIONS = PRESETS.map(p => ({ id: p.id, options: p.options(look) }));
+/** Device pixels per CSS pixel, capped at 2 as the renderer caps them. */
+const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2);
 
 function App(): HTMLElement {
-  // ?frame=N (paused there), ?preset=matched|clean|crt and ?size=1|1.5|2|fit. Picking a preset
-  // writes it to the URL.
+  // ?frame=N (paused there), ?preset=matched|clean|crt and ?size=0.5|1|1.5|2|fit. Picking a
+  // preset writes it to the URL.
   const params = new URLSearchParams(location.search);
   const startFrame = params.has('frame') ? wrap(Math.round(Number(params.get('frame')) || 0)) : 0;
   const [options, setOptions] = createSignal<LookOptions>(
     presetOptions(look, params.get('preset')),
   );
-  const preset = createMemo(
-    () => PRESET_OPTIONS.find(p => sameOptions(p.options, options()))?.id ?? CUSTOM,
-  );
-  const choosePreset = (id: string) => {
-    if (!PRESETS.some(p => p.id === id)) return;
-    setOptions(presetOptions(look, id));
-    const url = new URL(location.href);
-    url.searchParams.set('preset', id);
-    history.replaceState(history.state, '', url);
-  };
+  const presets = createPresetPicker(look, options, setOptions);
   const [size, setSize] = createSignal(SIZES.find(s => s.id === params.get('size'))?.id ?? 'fit');
   const [frame, setFrame] = createSignal(startFrame);
   const [playing, setPlaying] = createSignal(
@@ -70,11 +64,11 @@ function App(): HTMLElement {
   const [field, setField] = createSignal(0);
   const [exporting, setExporting] = createSignal(false);
   const [status, setStatus] = createSignal('Connecting to WebGPU...');
+  const [showTime, setShowTime] = createSignal(false);
 
   const canvas = h('canvas', { className: 'render', 'aria-label': 'Rendered background' });
   let renderer: Renderer | undefined;
   const [ready, setReady] = createSignal<Renderer>();
-  let sizes: Sizes | undefined;
   let draws = 0;
   // Read the signals before checking for the renderer, so the effect below tracks them from its
   // first run (the renderer arrives later, asynchronously).
@@ -83,15 +77,15 @@ function App(): HTMLElement {
     const o = options();
     const fieldNow = field();
     if (!renderer) return;
-    sizes = renderer.draw(f, o, fieldNow) ?? sizes;
+    renderer.draw(f, o, fieldNow);
     draws++;
   };
 
   // The clock advances fractional frames at the loop's 25 fps, so display refresh interpolates.
   let last = performance.now();
   let raf = 0;
-  // Drawing size and rate, once a second, for the real-time check.
-  const [perf, setPerf] = createSignal('');
+  // Frames drawn per second, updated once a second.
+  const [rate, setRate] = createSignal('');
   let since = last;
   const tick = (now: number) => {
     batch(() => {
@@ -100,15 +94,7 @@ function App(): HTMLElement {
     });
     last = now;
     if (now - since >= 1000) {
-      const rate = Math.round((draws * 1000) / (now - since));
-      const out = sizes
-        ? `${sizes.output[0]}x${sizes.output[1]}`
-        : `${canvas.width}x${canvas.height}`;
-      const signal =
-        sizes && sizes.signal[0] !== sizes.output[0]
-          ? `, signal ${sizes.signal[0]}x${sizes.signal[1]}`
-          : '';
-      setPerf(`${out} px${signal} - ${rate} fps`);
+      setRate(`${Math.round((draws * 1000) / (now - since))} fps`);
       draws = 0;
       since = now;
     }
@@ -137,11 +123,41 @@ function App(): HTMLElement {
     }
   };
 
+  // The view's content box in CSS px and the pixel ratio, for the size menu's pixel counts.
+  const viewport = h('section', { className: 'viewport' });
+  const [view, setView] = createSignal<[number, number]>([0, 0]);
+  const [ratio, setRatio] = createSignal(pixelRatio());
+  // A resolution query matches only the current ratio, so it fires once when the ratio changes
+  // (another display, or zoom) and is then replaced.
+  let ratioQuery: MediaQueryList | undefined;
+  const watchRatio = () => {
+    ratioQuery = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    ratioQuery.addEventListener('change', onRatio, { once: true });
+  };
+  const onRatio = () => {
+    setRatio(pixelRatio());
+    watchRatio();
+  };
+  /** The canvas's size in device pixels at a stage size, as the renderer will make it. */
+  const pixels = (factor: number): [number, number] => {
+    const [vw, vh] = view();
+    const css =
+      factor > 0 ? SOURCE_WIDTH * factor : Math.min(vw, (vh * SOURCE_WIDTH) / SOURCE_HEIGHT);
+    const w = Math.max(4, Math.round(css * ratio()));
+    return [w, Math.round((w * 3) / 4)];
+  };
+
   // Redraw when the stage changes size (window, size menu) even while paused.
   const resize = new ResizeObserver(() => draw());
+  const watchView = new ResizeObserver(entries => {
+    const box = entries[0]?.contentRect;
+    if (box) setView([box.width, box.height]);
+  });
   onMount(async () => {
     window.addEventListener('keydown', onKey);
     resize.observe(canvas);
+    watchView.observe(viewport);
+    watchRatio();
     try {
       renderer = await createRenderer(canvas, { program, data, warp }, setStatus);
       setReady(renderer);
@@ -154,7 +170,9 @@ function App(): HTMLElement {
   });
   onCleanup(() => {
     window.removeEventListener('keydown', onKey);
+    ratioQuery?.removeEventListener('change', onRatio);
     resize.disconnect();
+    watchView.disconnect();
     cancelAnimationFrame(raf);
     renderer?.dispose();
   });
@@ -172,30 +190,33 @@ function App(): HTMLElement {
     const factor = SIZES.find(s => s.id === size())?.factor ?? 0;
     return factor > 0 ? `width: ${SOURCE_WIDTH * factor}px` : '';
   };
-  const frameInput = h('input', {
-    className: 'frame',
-    type: 'number',
-    min: 0,
-    max: LOOP_FRAMES - 1,
-    step: 1,
-    value: () => String(wrap(Math.round(frame()))),
-    title: () => {
-      const f = frame();
-      return `CG ${cgTimeAt(data, f).toFixed(2)}, pass ${passOf(wrap(Math.round(f)))}`;
-    },
-    'aria-label': 'Frame',
-    onFocus: () => setPlaying(false),
-    onChange: () => {
-      const v = Number(frameInput.value);
-      if (Number.isFinite(v)) setFrame(wrap(Math.round(v)));
-    },
-  });
+  viewport.append(h('div', { className: stageClass, style: stageStyle }, canvas));
+
   const iconButton = (label: string, name: TransportIconName, onClick: () => void) =>
     h(
       'button',
       { type: 'button', className: 'icon', title: label, 'aria-label': label, onClick },
       transportIcon(() => name),
     );
+  // The frame number, or the time in the loop; a click switches between them.
+  const position = h(
+    'button',
+    {
+      type: 'button',
+      className: 'position',
+      title: () => {
+        const f = frame();
+        const where = `CG ${cgTimeAt(data, f).toFixed(2)}, pass ${passOf(wrap(Math.round(f)))}`;
+        return `${showTime() ? 'Show the frame number' : 'Show the time'} (${where})`;
+      },
+      'aria-label': () => (showTime() ? 'Time; show the frame number' : 'Frame; show the time'),
+      onClick: () => setShowTime(t => !t),
+    },
+    () => {
+      const f = wrap(Math.round(frame()));
+      return showTime() ? frameClock(f) : String(f);
+    },
+  );
 
   return h(
     'div',
@@ -204,87 +225,82 @@ function App(): HTMLElement {
     h(
       'main',
       { className: 'layout' },
-      h(
-        'section',
-        { className: 'viewport' },
-        h('div', { className: stageClass, style: stageStyle }, canvas),
-      ),
+      viewport,
       h(
         'aside',
         { className: 'panel' },
+        // The head stays put; only the parameters below it scroll.
         h(
           'div',
-          { className: 'transport' },
-          iconButton('Previous frame (Left)', 'step-back', () => step(-1)),
+          { className: 'panel-head' },
           h(
-            'button',
-            {
-              type: 'button',
-              className: 'icon',
-              title: () => (playing() ? 'Pause (Space)' : 'Play (Space)'),
-              'aria-label': () => (playing() ? 'Pause' : 'Play'),
-              onClick: () => setPlaying(p => !p),
-            },
-            transportIcon(() => (playing() ? 'pause' : 'play')),
-          ),
-          iconButton('Next frame (Right)', 'step-forward', () => step(1)),
-          frameInput,
-          h('input', {
-            className: 'scrubber',
-            type: 'range',
-            min: 0,
-            max: LOOP_FRAMES - 1,
-            step: 1,
-            value: () => Math.round(frame()),
-            onInput: scrub,
-            'aria-label': 'Frame',
-          }),
-          h('div', { className: 'readout' }, perf),
-        ),
-        h(
-          'div',
-          { className: 'choice' },
-          h('label', { htmlFor: 'preset' }, 'Preset'),
-          h(
-            'select',
-            {
-              id: 'preset',
-              onChange: (event: Event) => choosePreset((event.target as HTMLSelectElement).value),
-            },
-            PRESETS.map(p =>
-              h('option', { value: p.id, selected: () => preset() === p.id }, p.label),
+            'div',
+            { className: 'transport' },
+            h(
+              'div',
+              { className: 'transport-row' },
+              iconButton('Previous frame (Left)', 'step-back', () => step(-1)),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'icon',
+                  title: () => (playing() ? 'Pause (Space)' : 'Play (Space)'),
+                  'aria-label': () => (playing() ? 'Pause' : 'Play'),
+                  onClick: () => setPlaying(p => !p),
+                },
+                transportIcon(() => (playing() ? 'pause' : 'play')),
+              ),
+              iconButton('Next frame (Right)', 'step-forward', () => step(1)),
+              h('span', { className: 'readout', title: 'Frames drawn per second' }, rate),
             ),
             h(
-              'option',
-              { value: CUSTOM, disabled: true, selected: () => preset() === CUSTOM },
-              'Custom',
+              'div',
+              { className: 'transport-row' },
+              position,
+              h('input', {
+                className: 'scrubber',
+                type: 'range',
+                min: 0,
+                max: LOOP_FRAMES - 1,
+                step: 1,
+                value: () => Math.round(frame()),
+                onInput: scrub,
+                'aria-label': 'Frame',
+              }),
             ),
           ),
-        ),
-        h(
-          'div',
-          { className: 'choice' },
-          h('label', { htmlFor: 'size' }, 'Size'),
+          presets.element,
           h(
-            'select',
-            {
-              id: 'size',
-              onChange: (event: Event) => setSize((event.target as HTMLSelectElement).value),
-            },
-            SIZES.map(s => h('option', { value: s.id, selected: () => size() === s.id }, s.label)),
+            'div',
+            { className: 'choice' },
+            h('label', { htmlFor: 'size' }, 'Size'),
+            h(
+              'select',
+              {
+                id: 'size',
+                onChange: (event: Event) => setSize((event.target as HTMLSelectElement).value),
+              },
+              SIZES.map(s =>
+                h('option', { value: s.id, selected: () => size() === s.id }, () => {
+                  const [w, hgt] = pixels(s.factor);
+                  return `${s.label} (${w}x${hgt})`;
+                }),
+              ),
+            ),
           ),
+          createExportPanel({
+            renderer: ready,
+            options,
+            preset: presets.name,
+            onBusy: busy =>
+              batch(() => {
+                setExporting(busy);
+                if (busy) setPlaying(false);
+              }),
+          }),
         ),
-        createExportPanel({
-          renderer: ready,
-          options,
-          preset,
-          onBusy: busy =>
-            batch(() => {
-              setExporting(busy);
-              if (busy) setPlaying(false);
-            }),
-        }),
-        createPanel(options, setOption),
+        h('div', { className: 'panel-body' }, createPanel(options, setOption)),
       ),
     ),
   );

@@ -6,24 +6,23 @@ import {
   clockTime,
   DEFAULT_MOVIE,
   loopSpan,
-  MOVIE_WIDTHS,
+  MOVIE_SCALES,
   movieFileName,
   movieFrame,
   movieFrameCount,
   movieHeight,
+  movieWidth,
 } from '../src/movie.js';
 
-test('movie sizes keep 4:3 with even sides, as 4:2:0 encoders need', () => {
-  assert.deepEqual(
-    MOVIE_WIDTHS.map(w => [w, movieHeight(w)]),
-    [
-      [640, 480],
-      [960, 720],
-      [1440, 1080],
-      [1920, 1440],
-    ],
-  );
-  for (const w of MOVIE_WIDTHS) assert.ok(w % 2 === 0 && movieHeight(w) % 2 === 0, String(w));
+test('movie sizes are multiples of the source that keep 4:3 with even sides, for 4:2:0', () => {
+  const sizes = MOVIE_SCALES.map(s => [movieWidth(s), movieHeight(movieWidth(s))]);
+  assert.deepEqual(sizes, [
+    [480, 360],
+    [960, 720],
+    [1440, 1080],
+    [1920, 1440],
+  ]);
+  for (const [w = 1, h = 1] of sizes) assert.ok(w % 2 === 0 && h % 2 === 0, `${w}x${h}`);
 });
 
 test('a frame range runs first to last inclusive and wraps past the end of the loop', () => {

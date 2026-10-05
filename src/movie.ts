@@ -20,8 +20,8 @@ export const MOVIE_FORMATS: readonly MovieFormat[] = [
   { id: 'webm', label: 'WebM (VP9)', codec: 'vp9', extension: 'webm' },
 ];
 
-/** Movie widths in px; heights keep the source's 4:3. 960 is the source's own size. */
-export const MOVIE_WIDTHS: readonly number[] = [640, 960, 1440, 1920];
+/** Movie sizes as multiples of the source's 960x720, like the view's sizes. */
+export const MOVIE_SCALES: readonly number[] = [0.5, 1, 1.5, 2];
 
 /** 50 fps shows each field at its own time, as PAL does: half a loop frame apart. */
 export const MOVIE_RATES: readonly { fps: MovieRate; label: string }[] = [
@@ -53,6 +53,10 @@ export const DEFAULT_MOVIE: MovieSettings = {
   first: 0,
   last: LOOP_FRAMES - 1,
 };
+
+export function movieWidth(scale: number): number {
+  return Math.round(SOURCE_WIDTH * scale);
+}
 
 export function movieHeight(width: number): number {
   return Math.round((width * SOURCE_HEIGHT) / SOURCE_WIDTH);

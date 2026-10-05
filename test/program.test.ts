@@ -3,7 +3,7 @@ import test from 'node:test';
 import programJson from '../data/program.json';
 import distortionJson from '../data/distortion.json';
 import reference from './fixtures/reference.json';
-import { cgTimeAt, frameCamera, passOf } from '../src/frames.js';
+import { cgTimeAt, frameCamera, frameClock, passOf } from '../src/frames.js';
 import { createProgram, expMap, logMap, type ProgramData, type Vec3 } from '../src/program.js';
 import { createWarp, undistort } from '../src/warp.js';
 
@@ -52,6 +52,16 @@ test('passes and interpolated time follow the loop', () => {
   const b = data.timeBase['101'] ?? Number.NaN;
   close(cgTimeAt(data, 100.25), a + 0.25 * (b - a), 1e-12, 'interpolated time');
   close(cgTimeAt(data, 2012), data.timeBase['0'] ?? Number.NaN, 0, 'wrap');
+});
+
+test('the clock shows a frame as its time in the loop at 25 fps', () => {
+  assert.deepEqual([0, 1, 1234, 1500, 2011].map(frameClock), [
+    '0:00.00',
+    '0:00.04',
+    '0:49.36',
+    '1:00.00',
+    '1:20.44',
+  ]);
 });
 
 test('the lens warp matches the reference warp', () => {

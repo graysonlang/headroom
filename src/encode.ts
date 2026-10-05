@@ -76,14 +76,20 @@ export async function encodeMovie(
         s.width,
         m.field,
         (pixels, stride, w, h) => {
-          // VideoFrame copies the pixels now, while they are still mapped.
-          const frame = new VideoFrame(pixels, {
+          // Copy the rows out while they are mapped, tightly packed. The readback pads each row to
+          // 256 bytes, and Safari garbles frames given that padding as a layout stride.
+          const row = w * 4;
+          const rgba = new Uint8Array(row * h);
+          if (stride === row) rgba.set(pixels.subarray(0, row * h));
+          else
+            for (let y = 0; y < h; y++)
+              rgba.set(pixels.subarray(y * stride, y * stride + row), y * row);
+          const frame = new VideoFrame(rgba, {
             format: 'RGBA',
             codedWidth: w,
             codedHeight: h,
             timestamp: Math.round(m.time * 1e6),
             duration: Math.round(m.duration * 1e6),
-            layout: [{ offset: 0, stride }],
           });
           return new VideoSample(frame);
         },

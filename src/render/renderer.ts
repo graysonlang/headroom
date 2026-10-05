@@ -28,12 +28,6 @@ export interface Capture {
   rgba: Uint8Array;
 }
 
-/** Output size and the size the signal path ran at (they differ when a soft look is upsampled). */
-export interface Sizes {
-  output: [number, number];
-  signal: [number, number];
-}
-
 /** Offscreen pixels while they are mapped: RGBA rows top to bottom, `stride` bytes apart. */
 export type ReadPixels<T> = (
   pixels: Uint8Array,
@@ -47,7 +41,7 @@ export interface Renderer {
    * Draw a (possibly fractional) loop frame to the canvas; integer frames are the source's frames.
    * `field` (0 or 1) is the interlaced field this refresh draws.
    */
-  draw(frame: number, options: LookOptions, field?: number): Sizes | undefined;
+  draw(frame: number, options: LookOptions, field?: number): void;
   /**
    * Render a frame offscreen at the given width (4:3) and hand its pixels to `use`, which must not
    * keep them: they are only mapped during the call. Offscreen renders run one at a time and reuse
@@ -597,7 +591,7 @@ export async function createRenderer(
     },
 
     draw(frame, options, field = 0) {
-      if (disposed || failed || !canvas || !context) return undefined;
+      if (disposed || failed || !canvas || !context) return;
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const limit = device.limits.maxTextureDimension2D;
       // 4:3 like the source; the height follows the width.
@@ -612,7 +606,6 @@ export async function createRenderer(
       writeUniforms(screen, frame, options, field);
       const encoder = encode(screen, context.getCurrentTexture().createView(), options);
       device.queue.submit([encoder.finish()]);
-      return { output: screen.output, signal: screen.signal };
     },
 
     read,

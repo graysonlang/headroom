@@ -5,9 +5,11 @@ import {
   cleanOptions,
   crtOptions,
   fieldColor,
-  matchedOptions,
   gaussian,
   type LookData,
+  lookFromJson,
+  lookToJson,
+  matchedOptions,
   PRESETS,
   presetOptions,
   sameOptions,
@@ -62,6 +64,22 @@ test('options compare setting for setting, so a changed setting leaves every pre
       [p.id],
     );
   }
+});
+
+test('saved parameters load back as they were, and partial files fill in from the base', () => {
+  const crt = crtOptions(look);
+  const matched = matchedOptions(look);
+  assert.deepEqual(lookFromJson(lookToJson(crt), matched), crt);
+  // A bare object of options works too; what it leaves out comes from the base.
+  const partial = lookFromJson(
+    '{"width": 2, "pal": true, "field": [20, 120, 130], "x": 1}',
+    matched,
+  );
+  assert.deepEqual(partial, { ...matched, width: 2, pal: true, field: [20, 120, 130] });
+  assert.throws(() => lookFromJson('{"width": "wide"}', matched), /"width" has the wrong type/);
+  assert.throws(() => lookFromJson('{"field": [1, 2]}', matched), /"field" has the wrong type/);
+  assert.throws(() => lookFromJson('{"options": {"nothing": 1}}', matched), /no parameters/);
+  assert.throws(() => lookFromJson('not json', matched), /not JSON/);
 });
 
 test('every panel control names an option of the right type', () => {

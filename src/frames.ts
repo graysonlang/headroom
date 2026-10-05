@@ -24,6 +24,13 @@ export interface FrameCamera extends CameraState {
   cy: number;
 }
 
+/** A loop frame's time in the loop, m:ss.cc at the loop's 25 fps. */
+export function frameClock(frame: number): string {
+  const centis = Math.round((frame * 100) / FPS);
+  const seconds = (centis % 6000) / 100;
+  return `${Math.floor(centis / 6000)}:${seconds.toFixed(2).padStart(5, '0')}`;
+}
+
 export function passOf(frame: number): 'A' | 'B' {
   return frame >= PASS_A_FIRST && frame <= PASS_A_LAST ? 'A' : 'B';
 }

@@ -255,6 +255,49 @@ export function sameOptions(a: LookOptions, b: LookOptions): boolean {
   });
 }
 
+const LOOK_FILE = 'headroom-look';
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The parameters as a saved file: JSON with every option, tagged with what it holds. */
+export function lookToJson(o: LookOptions): string {
+  return `${JSON.stringify({ format: LOOK_FILE, version: 1, options: o }, null, 2)}\n`;
+}
+
+/**
+ * Parameters from a saved file, or from a bare object of options. Options the file leaves out come
+ * from `base` and unknown keys are skipped, but a known option of the wrong type is an error.
+ */
+export function lookFromJson(text: string, base: LookOptions): LookOptions {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('the file is not JSON.');
+  }
+  const source = isRecord(data) && isRecord(data.options) ? data.options : data;
+  if (!isRecord(source)) throw new Error('the file holds no parameters.');
+  const out: Record<string, unknown> = { ...base };
+  let found = 0;
+  for (const [key, current] of Object.entries(base) as [string, LookOptions[keyof LookOptions]][]) {
+    if (!(key in source)) continue;
+    const value = source[key];
+    const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+    const ok =
+      typeof current === 'number'
+        ? finite(value)
+        : typeof current === 'boolean'
+          ? typeof value === 'boolean'
+          : Array.isArray(value) && value.length === current.length && value.every(finite);
+    if (!ok) throw new Error(`"${key}" has the wrong type.`);
+    out[key] = Array.isArray(value) ? [...value] : value;
+    found++;
+  }
+  if (!found) throw new Error('the file holds no parameters.');
+  return out as unknown as LookOptions;
+}
+
 /** A 1-D kernel: out[x] = sum over i of weights[i] * in[x + start + i]. */
 export interface Kernel {
   start: number;
