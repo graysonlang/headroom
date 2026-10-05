@@ -2,9 +2,13 @@ import { type Accessor, createEffect, createMemo, createSignal, on, onCleanup } 
 import { LOOP_FRAMES } from '../src/frames.js';
 import type { LookOptions } from '../src/look.js';
 import {
+  BACKGROUND_WIDTHS,
   clampFrame,
   clockTime,
   DEFAULT_MOVIE,
+  EXPORT_TARGETS,
+  type ExportTarget,
+  exportFrame,
   MOVIE_FORMATS,
   MOVIE_QUALITIES,
   MOVIE_RATES,
@@ -15,14 +19,18 @@ import {
   movieFrameCount,
   movieHeight,
   movieWidth,
+  stillFileName,
+  targetSettings,
 } from '../src/movie.js';
 import type { Renderer } from '../src/render/renderer.js';
+import { renderStill } from '../src/still.js';
 import { h } from '../src/ui/dom.js';
 import { download } from '../src/ui/download.js';
 
-// The movie export controls. An export renders the look as it is when the export starts, offscreen
-// at the movie's size, and saves the file when it is done. The encoder, with Mediabunny, loads when
-// the section first opens, so the page itself stays small.
+// The export controls: a 4:3 movie, a Zoom background (16:9 video) or a Teams background (a 16:9
+// still of the current frame, since Teams takes no video). An export renders the look as it is
+// when the export starts, offscreen at its own size, and saves the file when it is done. The movie
+// encoder, with Mediabunny, loads when the section first opens, so the page itself stays small.
 
 let encoder: Promise<typeof import('../src/encode.js')> | undefined;
 const loadEncoder = () => {
@@ -35,6 +43,8 @@ export interface ExportInputs {
   options: Accessor<LookOptions>;
   /** The preset the options match, or 'custom'; it names the file. */
   preset: Accessor<string>;
+  /** The page's current loop frame, for stills. */
+  frame: Accessor<number>;
   /** Called as an export starts and ends, so the page can pause and stay out of its way. */
   onBusy: (busy: boolean) => void;
 }
@@ -61,21 +71,25 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
 
   const set = <K extends keyof MovieSettings>(key: K, value: MovieSettings[K]) =>
     setSettings(s => ({ ...s, [key]: value }));
+  const target = () => settings().target;
+  const is = (...targets: ExportTarget[]) => targets.includes(target());
 
-  const target = createMemo(() => {
-    const { width, rate, quality } = settings();
-    return `${width} ${rate} ${quality}`;
+  // Check what encodes whenever the frame size, rate or quality changes (movies and Zoom only).
+  const encodeKey = createMemo(() => {
+    const s = targetSettings(settings());
+    const { width, height } = exportFrame(s);
+    return s.target === 'teams' ? '' : `${width} ${height} ${s.rate} ${s.quality}`;
   });
   createEffect(
-    on([opened, target], ([open]) => {
-      if (!open) return;
+    on([opened, encodeKey], ([open, key]) => {
+      if (!open || !key) return;
       let current = true;
       onCleanup(() => {
         current = false;
       });
       setEncodable(undefined);
       loadEncoder()
-        .then(m => m.encodableFormats(settings()))
+        .then(m => m.encodableFormats(targetSettings(settings())))
         .catch((): MovieFormatId[] => [])
         .then(ids => {
           if (!current) return;
@@ -85,7 +99,17 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
         });
     }),
   );
-  const canEncode = () => encodable()?.includes(settings().format) ?? false;
+  const canExport = () => {
+    if (!inputs.renderer()) return false;
+    if (is('teams')) return true;
+    return encodable()?.includes(targetSettings(settings()).format) ?? false;
+  };
+  const unsupported = () => {
+    const ids = encodable();
+    if (!ids || is('teams')) return '';
+    if (is('zoom') && !ids.includes('mp4')) return 'This browser cannot encode H.264 for Zoom.';
+    return ids.length === 0 ? 'This browser cannot encode video.' : '';
+  };
 
   const choice = (
     id: string,
@@ -93,10 +117,11 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
     items: { value: string; label: string | Accessor<string>; disabled?: Accessor<boolean> }[],
     selected: Accessor<string>,
     pick: (value: string) => void,
+    shown: Accessor<boolean> = () => true,
   ) =>
     h(
       'div',
-      { className: 'choice' },
+      { className: 'choice', hidden: () => !shown() },
       h('label', { htmlFor: id }, label),
       h(
         'select',
@@ -137,12 +162,19 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
     return input;
   };
 
+  const finish = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    setSaved({ url, name, size: blob.size });
+    setMessage('');
+    download(url, name);
+  };
+
   const start = async () => {
     const renderer = inputs.renderer();
-    if (!renderer || running() || !canEncode()) return;
-    const s = settings();
+    if (!renderer || running() || !canExport()) return;
+    const s = targetSettings(settings());
     const options = inputs.options();
-    const name = movieFileName(s, inputs.preset());
+    const frame = Math.round(inputs.frame());
     const old = saved();
     if (old) URL.revokeObjectURL(old.url);
     setSaved(undefined);
@@ -150,27 +182,29 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
     const signal = controller.signal;
     const began = performance.now();
     setDone(0);
-    setTotal(movieFrameCount(s));
-    setMessage('Starting...');
+    setTotal(s.target === 'teams' ? 1 : movieFrameCount(s));
+    setMessage(s.target === 'teams' ? 'Rendering...' : 'Starting...');
     setRunning(true);
     inputs.onBusy(true);
     try {
-      const { encodeMovie } = await loadEncoder();
-      const blob = await encodeMovie(
-        renderer,
-        options,
-        s,
-        (n, of) => {
-          setDone(n);
-          const left = (((performance.now() - began) / n) * (of - n)) / 1000;
-          setMessage(`Frame ${count(n)} of ${count(of)}, about ${clockTime(left)} left`);
-        },
-        signal,
-      );
-      const url = URL.createObjectURL(blob);
-      setSaved({ url, name, size: blob.size });
-      setMessage('');
-      download(url, name);
+      if (s.target === 'teams') {
+        const blob = await renderStill(renderer, options, frame, exportFrame(s));
+        finish(blob, stillFileName(s, inputs.preset(), frame));
+      } else {
+        const { encodeMovie } = await loadEncoder();
+        const blob = await encodeMovie(
+          renderer,
+          options,
+          s,
+          (n, of) => {
+            setDone(n);
+            const left = (((performance.now() - began) / n) * (of - n)) / 1000;
+            setMessage(`Frame ${count(n)} of ${count(of)}, about ${clockTime(left)} left`);
+          },
+          signal,
+        );
+        finish(blob, movieFileName(s, inputs.preset()));
+      }
     } catch (error) {
       setMessage(
         signal.aborted
@@ -190,6 +224,11 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
     if (old) URL.revokeObjectURL(old.url);
   });
 
+  const backgroundSizes = BACKGROUND_WIDTHS.map(w => ({
+    value: String(w),
+    label: `${w}x${Math.round((w * 9) / 16)}`,
+  }));
+
   return h(
     'details',
     {
@@ -199,6 +238,13 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
       },
     },
     h('summary', { className: 'group-title' }, 'Export'),
+    choice(
+      'export-target',
+      'For',
+      EXPORT_TARGETS.map(t => ({ value: t.id, label: t.label })),
+      target,
+      value => set('target', EXPORT_TARGETS.find(t => t.id === value)?.id ?? 'movie'),
+    ),
     choice(
       'movie-format',
       'Format',
@@ -210,6 +256,7 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
       })),
       () => settings().format,
       value => set('format', value as MovieFormatId),
+      () => is('movie'),
     ),
     choice(
       'movie-size',
@@ -220,6 +267,15 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
       }),
       () => String(settings().width),
       value => set('width', Number(value)),
+      () => is('movie'),
+    ),
+    choice(
+      'background-size',
+      'Size',
+      backgroundSizes,
+      () => String(settings().backgroundWidth),
+      value => set('backgroundWidth', Number(value)),
+      () => is('zoom', 'teams'),
     ),
     choice(
       'movie-rate',
@@ -227,6 +283,7 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
       MOVIE_RATES.map(r => ({ value: String(r.fps), label: r.label })),
       () => String(settings().rate),
       value => set('rate', value === '50' ? 50 : 25),
+      () => is('movie'),
     ),
     choice(
       'movie-quality',
@@ -234,10 +291,11 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
       MOVIE_QUALITIES.map(q => ({ value: q.id, label: q.label })),
       () => settings().quality,
       value => set('quality', MOVIE_QUALITIES.find(q => q.id === value)?.id ?? 'high'),
+      () => is('movie', 'zoom'),
     ),
     h(
       'div',
-      { className: 'choice' },
+      { className: 'choice', hidden: () => is('teams') },
       h('span', null, 'Frames'),
       h(
         'div',
@@ -258,9 +316,20 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
       ),
     ),
     h('p', { className: 'note' }, () => {
-      const s = settings();
+      const s = targetSettings(settings());
+      if (s.target === 'teams') {
+        const frame = Math.round(inputs.frame());
+        return (
+          `Teams takes still images, so this saves frame ${frame} as a JPEG: 16:9 from the ` +
+          'middle of the picture, with the current look.'
+        );
+      }
       const n = movieFrameCount(s);
-      return `${count(n)} frames, ${clockTime(n / s.rate)}, with the current look.`;
+      const length = `${count(n)} frames, ${clockTime(n / s.rate)}, with the current look`;
+      if (s.target === 'movie') return `${length}.`;
+      const whole = s.first === 0 && s.last === LOOP_FRAMES - 1;
+      const loop = whole ? ' The whole loop repeats seamlessly in Zoom.' : '';
+      return `MP4 (H.264), 16:9 from the middle of the picture: ${length}.${loop}`;
     }),
     h(
       'div',
@@ -271,22 +340,26 @@ export function createExportPanel(inputs: ExportInputs): HTMLElement {
           type: 'button',
           className: 'primary',
           hidden: running,
-          disabled: () => !inputs.renderer() || !canEncode(),
+          disabled: () => !canExport(),
           onClick: start,
         },
-        'Export',
+        () => (is('teams') ? 'Save image' : 'Export'),
       ),
       h(
         'button',
-        { type: 'button', hidden: () => !running(), onClick: () => controller?.abort() },
+        {
+          type: 'button',
+          hidden: () => !running() || is('teams'),
+          onClick: () => controller?.abort(),
+        },
         'Cancel',
       ),
-      h('progress', { max: total, value: done, hidden: () => !running() }),
+      h('progress', { max: total, value: done, hidden: () => !running() || is('teams') }),
     ),
     h(
       'p',
-      { className: 'note', hidden: () => !message() && encodable()?.length !== 0 },
-      () => message() || (encodable()?.length === 0 ? 'This browser cannot encode video.' : ''),
+      { className: 'note', hidden: () => !message() && !unsupported() },
+      () => message() || unsupported(),
     ),
     h(
       'p',

@@ -5,6 +5,7 @@ import {
   clampFrame,
   clockTime,
   DEFAULT_MOVIE,
+  exportFrame,
   loopSpan,
   MOVIE_SCALES,
   movieFileName,
@@ -12,6 +13,8 @@ import {
   movieFrameCount,
   movieHeight,
   movieWidth,
+  stillFileName,
+  targetSettings,
 } from '../src/movie.js';
 
 test('movie sizes are multiples of the source that keep 4:3 with even sides, for 4:2:0', () => {
@@ -23,6 +26,24 @@ test('movie sizes are multiples of the source that keep 4:3 with even sides, for
     [1920, 1440],
   ]);
   for (const [w = 1, h = 1] of sizes) assert.ok(w % 2 === 0 && h % 2 === 0, `${w}x${h}`);
+});
+
+test('meeting backgrounds are 16:9 from the middle of the 4:3 picture', () => {
+  assert.deepEqual(exportFrame(DEFAULT_MOVIE), { render: 1440, width: 1440, height: 1080, top: 0 });
+  const zoom = { ...DEFAULT_MOVIE, target: 'zoom' as const };
+  assert.deepEqual(exportFrame(zoom), { render: 1920, width: 1920, height: 1080, top: 180 });
+  assert.deepEqual(exportFrame({ ...zoom, backgroundWidth: 1280 }), {
+    render: 1280,
+    width: 1280,
+    height: 720,
+    top: 120,
+  });
+  // Zoom takes MP4 (H.264); the movie's own format and rate stay as they were for movies.
+  const picked = targetSettings({ ...zoom, format: 'webm', rate: 50 });
+  assert.deepEqual([picked.format, picked.rate], ['mp4', 25]);
+  assert.equal(movieFileName(picked, 'matched'), 'headroom-matched-zoom-1920x1080.mp4');
+  const teams = { ...DEFAULT_MOVIE, target: 'teams' as const };
+  assert.equal(stillFileName(teams, 'crt', 998), 'headroom-crt-teams-1920x1080-frame998.jpg');
 });
 
 test('a frame range runs first to last inclusive and wraps past the end of the loop', () => {

@@ -295,6 +295,7 @@ function App(): HTMLElement {
             renderer: ready,
             options,
             preset: presets.name,
+            frame: () => wrap(Math.round(frame())),
             onBusy: busy =>
               batch(() => {
                 setExporting(busy);

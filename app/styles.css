@@ -214,6 +214,10 @@ input:disabled {
   align-items: center;
 }
 
+.choice[hidden] {
+  display: none;
+}
+
 .export > .choice {
   margin-top: 6px;
 }

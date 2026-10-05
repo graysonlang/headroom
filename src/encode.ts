@@ -14,29 +14,25 @@ import {
 } from 'mediabunny';
 import type { LookOptions } from './look.js';
 import {
+  exportFrame,
   MOVIE_FORMATS,
   type MovieFormatId,
   type MovieSettings,
   movieFrame,
   movieFrameCount,
-  movieHeight,
 } from './movie.js';
 import type { Renderer } from './render/renderer.js';
 
 /** The formats this browser can encode at these settings, in MOVIE_FORMATS order. */
 export async function encodableFormats(
-  s: Pick<MovieSettings, 'width' | 'rate' | 'quality'>,
+  s: Pick<MovieSettings, 'target' | 'width' | 'backgroundWidth' | 'rate' | 'quality'>,
 ): Promise<MovieFormatId[]> {
   if (typeof VideoEncoder === 'undefined') return [];
   const quality = new Quality(s.quality);
+  const { width, height } = exportFrame(s);
   const results = await Promise.all(
     MOVIE_FORMATS.map(f =>
-      canEncodeVideo(f.codec, {
-        width: s.width,
-        height: movieHeight(s.width),
-        frameRate: s.rate,
-        quality,
-      }).catch(() => false),
+      canEncodeVideo(f.codec, { width, height, frameRate: s.rate, quality }).catch(() => false),
     ),
   );
   return MOVIE_FORMATS.filter((_, i) => results[i]).map(f => f.id);
@@ -65,6 +61,8 @@ export async function encodeMovie(
   const source = new VideoSampleSource({ codec: format.codec, quality: new Quality(s.quality) });
   output.addVideoTrack(source, { frameRate: s.rate });
   const total = movieFrameCount(s);
+  const size = exportFrame(s);
+  const row = size.width * 4;
   try {
     await output.start();
     for (let i = 0; i < total; i++) {
@@ -73,21 +71,21 @@ export async function encodeMovie(
       const sample = await renderer.read(
         m.frame,
         options,
-        s.width,
+        size.render,
         m.field,
-        (pixels, stride, w, h) => {
-          // Copy the rows out while they are mapped, tightly packed. The readback pads each row to
-          // 256 bytes, and Safari garbles frames given that padding as a layout stride.
-          const row = w * 4;
-          const rgba = new Uint8Array(row * h);
-          if (stride === row) rgba.set(pixels.subarray(0, row * h));
-          else
-            for (let y = 0; y < h; y++)
-              rgba.set(pixels.subarray(y * stride, y * stride + row), y * row);
+        (pixels, stride) => {
+          // Copy the rows out while they are mapped, tightly packed and cropped to the frame. The
+          // readback pads each row to 256 bytes, and Safari garbles frames given that padding as
+          // a layout stride.
+          const rgba = new Uint8Array(row * size.height);
+          for (let y = 0; y < size.height; y++) {
+            const at = (y + size.top) * stride;
+            rgba.set(pixels.subarray(at, at + row), y * row);
+          }
           const frame = new VideoFrame(rgba, {
             format: 'RGBA',
-            codedWidth: w,
-            codedHeight: h,
+            codedWidth: size.width,
+            codedHeight: size.height,
             timestamp: Math.round(m.time * 1e6),
             duration: Math.round(m.duration * 1e6),
           });
