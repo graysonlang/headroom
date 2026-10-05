@@ -9,9 +9,20 @@ export const FPS = 25;
 /** Source raster all pixel quantities refer to. */
 export const SOURCE_WIDTH = 960;
 export const SOURCE_HEIGHT = 720;
-/** Pass A runs over these loop frames (the first pivot included); pass B is the rest. */
+/** Pass A runs over these source frames (the first pivot included); pass B is the rest. */
 export const PASS_A_FIRST = 589;
 export const PASS_A_LAST = 1602;
+/**
+ * The page plays the loop from the camera's second pivot, so the ends of the time bar meet at a
+ * turnaround: page frame 0 is source frame 1603, where CG time peaks, and the first pivot (source
+ * frame 589, where it bottoms out) falls at page frame 998.
+ */
+export const LOOP_START = PASS_A_LAST + 1;
+
+/** The source frame a page frame shows; fractional frames stay fractional. */
+export function sourceFrame(frame: number): number {
+  return (((frame + LOOP_START) % LOOP_FRAMES) + LOOP_FRAMES) % LOOP_FRAMES;
+}
 
 export interface FrameCamera extends CameraState {
   /** CG time of the frame. */

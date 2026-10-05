@@ -3,7 +3,14 @@ import test from 'node:test';
 import programJson from '../data/program.json';
 import distortionJson from '../data/distortion.json';
 import reference from './fixtures/reference.json';
-import { cgTimeAt, frameCamera, frameClock, passOf } from '../src/frames.js';
+import {
+  cgTimeAt,
+  frameCamera,
+  frameClock,
+  LOOP_FRAMES,
+  passOf,
+  sourceFrame,
+} from '../src/frames.js';
 import { createProgram, expMap, logMap, type ProgramData, type Vec3 } from '../src/program.js';
 import { createWarp, undistort } from '../src/warp.js';
 
@@ -52,6 +59,16 @@ test('passes and interpolated time follow the loop', () => {
   const b = data.timeBase['101'] ?? Number.NaN;
   close(cgTimeAt(data, 100.25), a + 0.25 * (b - a), 1e-12, 'interpolated time');
   close(cgTimeAt(data, 2012), data.timeBase['0'] ?? Number.NaN, 0, 'wrap');
+});
+
+test('the page plays the loop from the top pivot, with the bottom one near the middle', () => {
+  assert.deepEqual(
+    [0, 998, 2011, 2012, -1, 0.5].map(sourceFrame),
+    [1603, 589, 1602, 1603, 1602, 1603.5],
+  );
+  const times = Array.from({ length: LOOP_FRAMES }, (_, n) => cgTimeAt(data, sourceFrame(n)));
+  assert.equal(times.indexOf(Math.max(...times)), 0);
+  assert.equal(times.indexOf(Math.min(...times)), 998);
 });
 
 test('the clock shows a frame as its time in the loop at 25 fps', () => {

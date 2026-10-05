@@ -1,5 +1,5 @@
 // Offscreen captures for verification: window.headroomCapture(frame, look, width, field) renders a
-// loop frame without a canvas and resolves to a PNG data URL. `look` is a preset id ('matched',
+// loop frame (numbered as the page plays the loop) without a canvas and resolves to a PNG data URL. `look` is a preset id ('matched',
 // 'clean', 'crt') or an object of option overrides with an optional `preset`. Used by headless
 // checks, which cannot present a WebGPU canvas.
 

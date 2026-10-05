@@ -3,7 +3,14 @@ import composeShader from './compose.wgsl';
 import glowShader from './glow.wgsl';
 import screenShader from './screen.wgsl';
 import transferShader from './transfer.wgsl';
-import { cgTimeAt, frameCamera, LOOP_FRAMES, rayMatrix, SOURCE_WIDTH } from '../frames.js';
+import {
+  cgTimeAt,
+  frameCamera,
+  LOOP_FRAMES,
+  rayMatrix,
+  SOURCE_WIDTH,
+  sourceFrame,
+} from '../frames.js';
 import { planeTerms } from '../geometry.js';
 import {
   fieldColor,
@@ -38,8 +45,9 @@ export type ReadPixels<T> = (
 
 export interface Renderer {
   /**
-   * Draw a (possibly fractional) loop frame to the canvas; integer frames are the source's frames.
-   * `field` (0 or 1) is the interlaced field this refresh draws.
+   * Draw a (possibly fractional) loop frame to the canvas, numbered as the page plays the loop
+   * (from the second pivot; see sourceFrame). `field` (0 or 1) is the interlaced field this refresh
+   * draws.
    */
   draw(frame: number, options: LookOptions, field?: number): void;
   /**
@@ -367,8 +375,10 @@ export async function createRenderer(
 
   function writeUniforms(t: Target, frame: number, o: LookOptions, field: number): void {
     const { data, program, warp } = inputs;
-    const nearest = ((Math.round(frame) % LOOP_FRAMES) + LOOP_FRAMES) % LOOP_FRAMES;
-    const cam = frameCamera(program, data, nearest, cgTimeAt(data, frame));
+    // The camera program and the time base go by source frames.
+    const source = sourceFrame(frame);
+    const nearest = Math.round(source) % LOOP_FRAMES;
+    const cam = frameCamera(program, data, nearest, cgTimeAt(data, source));
     const M = rayMatrix(cam);
     const f = frameData;
     f.fill(0);

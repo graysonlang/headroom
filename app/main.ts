@@ -12,6 +12,7 @@ import {
   passOf,
   SOURCE_HEIGHT,
   SOURCE_WIDTH,
+  sourceFrame,
 } from '../src/frames.js';
 import { type LookData, type LookOptions, presetOptions } from '../src/look.js';
 import { createProgram, type ProgramData } from '../src/program.js';
@@ -205,8 +206,9 @@ function App(): HTMLElement {
       type: 'button',
       className: 'position',
       title: () => {
-        const f = frame();
-        const where = `CG ${cgTimeAt(data, f).toFixed(2)}, pass ${passOf(wrap(Math.round(f)))}`;
+        const s = sourceFrame(frame());
+        const n = Math.round(s) % LOOP_FRAMES;
+        const where = `source frame ${n}, CG ${cgTimeAt(data, s).toFixed(2)}, pass ${passOf(n)}`;
         return `${showTime() ? 'Show the frame number' : 'Show the time'} (${where})`;
       },
       'aria-label': () => (showTime() ? 'Time; show the frame number' : 'Frame; show the time'),
