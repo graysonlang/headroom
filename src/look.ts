@@ -1,8 +1,8 @@
 // The look: how the lines are drawn and how the analog transfer softens them (data/look.json,
-// fitted to the original), as live renderer options, plus effects that were not fitted: line
-// shading, PAL composite artifacts, tape noise, scanlines, interlace and CRT glass. Every part can
-// be switched off; "Fitted" is the fitted look alone, "Clean" drops all of the analog parts and
-// "CRT" adds the unfitted effects to the fitted look.
+// matched to the original), as live renderer options, plus extra effects the match leaves out:
+// line shading, PAL composite artifacts, tape noise, scanlines, interlace and CRT glass. Every part
+// can be switched off; "Matched" is the matched look alone, "Clean" drops all of the analog parts
+// and "CRT" adds the extra effects to the matched look.
 //
 // Lengths are in source pixels (960x720); the renderer scales them to its output resolution.
 
@@ -66,7 +66,7 @@ export interface LookOptions {
   magenta: YCbCr;
   green: YCbCr;
   yellow: YCbCr;
-  /** The field's brightness: 0 is black (for compositing), 1 the fitted field, 2 twice as far. */
+  /** The field's brightness: 0 is black (for compositing), 1 the matched field, 2 twice as far. */
   background: number;
   /** Line cross-section (1 - u^2)^roundness: 0 is flat, 0.5 a lit cylinder, 2 a narrow beam. */
   roundness: number;
@@ -110,8 +110,8 @@ function ycbcr(v: readonly number[] | undefined, fallback: YCbCr): YCbCr {
   return v && v.length >= 3 ? [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0] : fallback;
 }
 
-/** The unfitted effects, all off; their values are the CRT preset's, ready when switched on. */
-const UNFITTED_OFF = {
+/** The extra effects, all off; their values are the CRT preset's, ready when switched on. */
+const EXTRAS_OFF = {
   roundness: 0,
   hotCore: 0,
   coreWidth: 0.35,
@@ -142,7 +142,7 @@ const UNFITTED_OFF = {
   bloomThreshold: 0.6,
 } satisfies Partial<LookOptions>;
 
-export function fittedOptions(look: LookData): LookOptions {
+export function matchedOptions(look: LookData): LookOptions {
   return {
     width: look.width,
     cap: look.cap,
@@ -178,13 +178,13 @@ export function fittedOptions(look: LookData): LookOptions {
     green: ycbcr(look.colors.green, [160, 122, 42]),
     yellow: ycbcr(look.colors.yellow, [227, 30, 147]),
     background: 1,
-    ...UNFITTED_OFF,
+    ...EXTRAS_OFF,
   };
 }
 
 const BLACK: YCbCr = [16, 128, 128];
 
-/** The field as drawn: the fitted field scaled toward or past black by `background`. */
+/** The field as drawn: the matched field scaled toward or past black by `background`. */
 export function fieldColor(o: LookOptions): YCbCr {
   const b = o.background;
   if (b === 1) return o.field;
@@ -192,12 +192,12 @@ export function fieldColor(o: LookOptions): YCbCr {
 }
 
 /**
- * The fitted geometry and colors with every analog part switched off, for compositing: on black,
+ * The matched geometry and colors with every analog part switched off, for compositing: on black,
  * with the lines adding (no floor lines over walls) and shaded as rounded beams with hot cores.
  */
 export function cleanOptions(look: LookData): LookOptions {
   return {
-    ...fittedOptions(look),
+    ...matchedOptions(look),
     depthCue: false,
     angleDimming: false,
     vignette: false,
@@ -214,10 +214,10 @@ export function cleanOptions(look: LookData): LookOptions {
   };
 }
 
-/** The fitted look with the unfitted effects on: shaded lines, PAL, noise, scanlines and glass. */
+/** The matched look with the extra effects on: shaded lines, PAL, noise, scanlines and glass. */
 export function crtOptions(look: LookData): LookOptions {
   return {
-    ...fittedOptions(look),
+    ...matchedOptions(look),
     roundness: 0.5,
     hotCore: 0.3,
     pal: true,
@@ -234,14 +234,25 @@ export interface Preset {
 }
 
 export const PRESETS: readonly Preset[] = [
-  { id: 'fitted', label: 'Fitted', options: fittedOptions },
+  { id: 'matched', label: 'Matched', options: matchedOptions },
   { id: 'clean', label: 'Clean', options: cleanOptions },
   { id: 'crt', label: 'CRT', options: crtOptions },
 ];
 
-/** A preset by id, or the fitted look. */
+/** A preset by id, or the matched look. */
 export function presetOptions(look: LookData, id: string | null | undefined): LookOptions {
-  return (PRESETS.find(p => p.id === id) ?? PRESETS[0])?.options(look) ?? fittedOptions(look);
+  return (PRESETS.find(p => p.id === id) ?? PRESETS[0])?.options(look) ?? matchedOptions(look);
+}
+
+/** Whether two sets of options are the same, setting for setting. */
+export function sameOptions(a: LookOptions, b: LookOptions): boolean {
+  return (Object.keys(a) as (keyof LookOptions)[]).every(key => {
+    const x = a[key];
+    const y = b[key];
+    return Array.isArray(x) && Array.isArray(y)
+      ? x.length === y.length && x.every((v, i) => v === y[i])
+      : x === y;
+  });
 }
 
 /** A 1-D kernel: out[x] = sum over i of weights[i] * in[x + start + i]. */

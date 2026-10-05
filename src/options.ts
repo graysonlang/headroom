@@ -18,7 +18,7 @@ export interface Range {
 
 export interface Group {
   title: string;
-  /** Look: how the lines are drawn and softened (fitted, plus bloom); effects: the rest. */
+  /** Look: how the lines are drawn and softened (matched, plus bloom); effects: the rest. */
   section: 'look' | 'effects';
   /** Master switch for the group's effect; absent for always-on settings. */
   toggle?: ToggleKey;

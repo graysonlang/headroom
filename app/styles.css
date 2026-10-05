@@ -46,8 +46,6 @@ body {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
-  padding: 16px;
 }
 
 /* The stage sits in the middle of the view; auto margins fall to zero when a fixed size is larger
@@ -57,6 +55,7 @@ body {
   min-height: 0;
   overflow: auto;
   display: flex;
+  padding: 16px;
   container-type: size;
 }
 
@@ -84,6 +83,7 @@ body {
   image-rendering: auto;
 }
 
+/* The panel runs the full height of the window, flush with its right edge. */
 .panel {
   min-height: 0;
   overflow-y: auto;
@@ -92,8 +92,7 @@ body {
   gap: 12px;
   padding: 12px;
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border-left: 1px solid var(--line);
 }
 
 .transport {
@@ -176,10 +175,101 @@ button[aria-pressed="true"] {
   color: #fff;
 }
 
-.presets {
+button.primary {
+  border-color: var(--accent);
+}
+
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* A label and a menu or field, lined up with the slider rows. */
+.choice {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.group > .choice {
+  margin-top: 6px;
+}
+
+.export summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.export summary::-webkit-details-marker {
+  display: none;
+}
+
+.export summary::before {
+  content: "\25B8";
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.export[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.frames {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.frames button {
+  padding: 3px 8px;
+}
+
+/* Frame numbers without spin buttons, so four digits fit beside each other; arrow keys still step. */
+input.frame-number {
+  appearance: textfield;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: #22272c;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 4px;
+}
+
+input.frame-number::-webkit-inner-spin-button,
+input.frame-number::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.note a {
+  color: var(--accent);
+}
+
+.export-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.export-actions progress {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
 }
 
 .options {
@@ -249,5 +339,7 @@ input[type="range"] {
 
   .panel {
     overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }

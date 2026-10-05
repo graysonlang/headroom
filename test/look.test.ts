@@ -5,11 +5,12 @@ import {
   cleanOptions,
   crtOptions,
   fieldColor,
-  fittedOptions,
+  matchedOptions,
   gaussian,
   type LookData,
   PRESETS,
   presetOptions,
+  sameOptions,
   transferKernels,
 } from '../src/look.js';
 import { GROUPS } from '../src/options.js';
@@ -19,8 +20,8 @@ const look = (lookJson as unknown as { look: LookData }).look;
 
 const EFFECTS = ['pal', 'noise', 'scanlines', 'interlace', 'crt'] as const;
 
-test('the fitted preset is the fitted look with every unfitted effect off', () => {
-  const o = fittedOptions(look);
+test('the matched preset is the matched look with every extra effect off', () => {
+  const o = matchedOptions(look);
   assert.equal(o.width, look.width);
   assert.equal(o.lumaCoreX, look.luma_core[0]);
   assert.equal(o.roundness, 0);
@@ -28,7 +29,7 @@ test('the fitted preset is the fitted look with every unfitted effect off', () =
   for (const k of EFFECTS) assert.equal(o[k], false, k);
 });
 
-test('clean drops the analog parts and CRT adds the effects to the fitted look', () => {
+test('clean drops the analog parts and CRT adds the effects to the matched look', () => {
   const clean = cleanOptions(look);
   assert.equal(clean.softness, false);
   assert.equal(clean.chromaSmear, false);
@@ -42,15 +43,29 @@ test('clean drops the analog parts and CRT adds the effects to the fitted look',
   assert.ok(crt.roundness > 0 && crt.hotCore > 0);
   for (const k of ['pal', 'noise', 'scanlines', 'crt'] as const) assert.equal(crt[k], true, k);
   assert.deepEqual(presetOptions(look, 'crt'), crt);
-  assert.deepEqual(presetOptions(look, 'nonsense'), fittedOptions(look));
+  assert.deepEqual(presetOptions(look, 'nonsense'), matchedOptions(look));
   assert.deepEqual(
     PRESETS.map(p => p.id),
-    ['fitted', 'clean', 'crt'],
+    ['matched', 'clean', 'crt'],
   );
 });
 
+test('options compare setting for setting, so a changed setting leaves every preset', () => {
+  const o = matchedOptions(look);
+  assert.ok(sameOptions(o, matchedOptions(look)));
+  assert.ok(!sameOptions(o, { ...o, width: o.width + 0.05 }));
+  assert.ok(!sameOptions(o, { ...o, field: [o.field[0] + 1, o.field[1], o.field[2]] }));
+  for (const p of PRESETS) {
+    const matches = PRESETS.filter(q => sameOptions(p.options(look), q.options(look)));
+    assert.deepEqual(
+      matches.map(q => q.id),
+      [p.id],
+    );
+  }
+});
+
 test('every panel control names an option of the right type', () => {
-  const o = fittedOptions(look);
+  const o = matchedOptions(look);
   for (const g of GROUPS) {
     if (g.toggle) assert.equal(typeof o[g.toggle], 'boolean', g.toggle);
     for (const r of g.ranges) {
@@ -62,10 +77,10 @@ test('every panel control names an option of the right type', () => {
 });
 
 test('a soft look renders its signal at the source resolution, sharp lines at the output', () => {
-  const fitted = fittedOptions(look);
-  assert.equal(signalScale(1.5, fitted), 1);
-  assert.equal(signalScale(4, fitted), 1);
-  assert.equal(signalScale(0.5, fitted), 0.5);
+  const matched = matchedOptions(look);
+  assert.equal(signalScale(1.5, matched), 1);
+  assert.equal(signalScale(4, matched), 1);
+  assert.equal(signalScale(0.5, matched), 0.5);
   assert.equal(signalScale(1.5, cleanOptions(look)), 1.5);
   assert.equal(signalScale(4, cleanOptions(look)), 2);
 });
@@ -73,7 +88,7 @@ test('a soft look renders its signal at the source resolution, sharp lines at th
 test('transfer kernels keep their weight at any scale', () => {
   const sum = (w: number[]) => w.reduce((a, b) => a + b, 0);
   for (const scale of [0.5, 1, 1.5, 2]) {
-    const k = transferKernels(fittedOptions(look), scale);
+    const k = transferKernels(matchedOptions(look), scale);
     assert.ok(Math.abs(sum(k.lumaCoreX.weights) - 1) < 1e-12);
     assert.ok(Math.abs(sum(k.chromaX.weights) - 1) < 1e-9);
     assert.ok(Math.abs(sum(k.lumaCoreY.weights) + sum(k.lumaSkirtY.weights) - 1) < 1e-12);
@@ -81,8 +96,8 @@ test('transfer kernels keep their weight at any scale', () => {
   assert.deepEqual(gaussian(0.01).weights, [1]);
 });
 
-test('the background runs from black through the fitted field', () => {
-  const o = fittedOptions(look);
+test('the background runs from black through the matched field', () => {
+  const o = matchedOptions(look);
   assert.deepEqual(fieldColor(o), o.field);
   assert.deepEqual(fieldColor({ ...o, background: 0 }), [16, 128, 128]);
   const twice = fieldColor({ ...o, background: 2 });
@@ -100,7 +115,7 @@ test('bloom runs as coarse as its blur allows', () => {
 });
 
 test('bloom is never sharper than the softened lines', () => {
-  const o = { ...fittedOptions(look), bloom: true, bloomRadius: 1 };
+  const o = { ...matchedOptions(look), bloom: true, bloomRadius: 1 };
   const [x, y] = bloomSigma(o);
   assert.ok(x >= o.lumaCoreX && y >= o.lumaCoreY && x > 1 && y > 1);
   assert.deepEqual(bloomSigma({ ...o, softness: false }), [1, 1]);

@@ -1,16 +1,23 @@
-import { batch, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { batch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import distortionJson from '../data/distortion.json';
 import lookJson from '../data/look.json';
 import programJson from '../data/program.json';
 import index from './index.html';
 import './styles.css';
 import { cgTimeAt, FPS, LOOP_FRAMES, passOf, SOURCE_WIDTH } from '../src/frames.js';
-import { type LookData, type LookOptions, PRESETS, presetOptions } from '../src/look.js';
+import {
+  type LookData,
+  type LookOptions,
+  PRESETS,
+  presetOptions,
+  sameOptions,
+} from '../src/look.js';
 import { createProgram, type ProgramData } from '../src/program.js';
 import { createRenderer, type Renderer, type Sizes } from '../src/render/renderer.js';
 import { h, mount } from '../src/ui/dom.js';
 import { type TransportIconName, transportIcon } from '../src/ui/transport-icon.js';
 import { createWarp } from '../src/warp.js';
+import { createExportPanel } from './export.js';
 import { createPanel } from './panel.js';
 
 export function getFilePaths() {
@@ -32,22 +39,41 @@ const SIZES: { id: string; label: string; factor: number }[] = [
 
 const wrap = (f: number) => ((f % LOOP_FRAMES) + LOOP_FRAMES) % LOOP_FRAMES;
 
+/** The preset menu's entry for options that match no preset. */
+const CUSTOM = 'custom';
+const PRESET_OPTIONS = PRESETS.map(p => ({ id: p.id, options: p.options(look) }));
+
 function App(): HTMLElement {
-  // ?frame=N (paused there), ?look=fitted|clean|crt and ?size=1|1.5|2|fit.
+  // ?frame=N (paused there), ?preset=matched|clean|crt and ?size=1|1.5|2|fit. Picking a preset
+  // writes it to the URL.
   const params = new URLSearchParams(location.search);
   const startFrame = params.has('frame') ? wrap(Math.round(Number(params.get('frame')) || 0)) : 0;
-  const [options, setOptions] = createSignal<LookOptions>(presetOptions(look, params.get('look')));
+  const [options, setOptions] = createSignal<LookOptions>(
+    presetOptions(look, params.get('preset')),
+  );
+  const preset = createMemo(
+    () => PRESET_OPTIONS.find(p => sameOptions(p.options, options()))?.id ?? CUSTOM,
+  );
+  const choosePreset = (id: string) => {
+    if (!PRESETS.some(p => p.id === id)) return;
+    setOptions(presetOptions(look, id));
+    const url = new URL(location.href);
+    url.searchParams.set('preset', id);
+    history.replaceState(history.state, '', url);
+  };
   const [size, setSize] = createSignal(SIZES.find(s => s.id === params.get('size'))?.id ?? 'fit');
   const [frame, setFrame] = createSignal(startFrame);
   const [playing, setPlaying] = createSignal(
     !params.has('frame') && !matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
-  // Interlaced fields alternate every display refresh.
+  // Interlaced fields alternate every display refresh, except while a movie exports.
   const [field, setField] = createSignal(0);
+  const [exporting, setExporting] = createSignal(false);
   const [status, setStatus] = createSignal('Connecting to WebGPU...');
 
   const canvas = h('canvas', { className: 'render', 'aria-label': 'Rendered background' });
   let renderer: Renderer | undefined;
+  const [ready, setReady] = createSignal<Renderer>();
   let sizes: Sizes | undefined;
   let draws = 0;
   // Read the signals before checking for the renderer, so the effect below tracks them from its
@@ -70,7 +96,7 @@ function App(): HTMLElement {
   const tick = (now: number) => {
     batch(() => {
       if (playing()) setFrame(f => wrap(f + ((now - last) * FPS) / 1000));
-      if (options().interlace) setField(f => f ^ 1);
+      if (options().interlace && !exporting()) setField(f => f ^ 1);
     });
     last = now;
     if (now - since >= 1000) {
@@ -118,6 +144,7 @@ function App(): HTMLElement {
     resize.observe(canvas);
     try {
       renderer = await createRenderer(canvas, { program, data, warp }, setStatus);
+      setReady(renderer);
       setStatus('');
       draw();
     } catch (error) {
@@ -216,7 +243,27 @@ function App(): HTMLElement {
         ),
         h(
           'div',
-          { className: 'range' },
+          { className: 'choice' },
+          h('label', { htmlFor: 'preset' }, 'Preset'),
+          h(
+            'select',
+            {
+              id: 'preset',
+              onChange: (event: Event) => choosePreset((event.target as HTMLSelectElement).value),
+            },
+            PRESETS.map(p =>
+              h('option', { value: p.id, selected: () => preset() === p.id }, p.label),
+            ),
+            h(
+              'option',
+              { value: CUSTOM, disabled: true, selected: () => preset() === CUSTOM },
+              'Custom',
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'choice' },
           h('label', { htmlFor: 'size' }, 'Size'),
           h(
             'select',
@@ -227,13 +274,16 @@ function App(): HTMLElement {
             SIZES.map(s => h('option', { value: s.id, selected: () => size() === s.id }, s.label)),
           ),
         ),
-        h(
-          'div',
-          { className: 'presets', role: 'group', 'aria-label': 'Look presets' },
-          PRESETS.map(p =>
-            h('button', { type: 'button', onClick: () => setOptions(p.options(look)) }, p.label),
-          ),
-        ),
+        createExportPanel({
+          renderer: ready,
+          options,
+          preset,
+          onBusy: busy =>
+            batch(() => {
+              setExporting(busy);
+              if (busy) setPlaying(false);
+            }),
+        }),
         createPanel(options, setOption),
       ),
     ),

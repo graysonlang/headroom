@@ -1,5 +1,5 @@
 // Offscreen captures for verification: window.headroomCapture(frame, look, width, field) renders a
-// loop frame without a canvas and resolves to a PNG data URL. `look` is a preset id ('fitted',
+// loop frame without a canvas and resolves to a PNG data URL. `look` is a preset id ('matched',
 // 'clean', 'crt') or an object of option overrides with an optional `preset`. Used by headless
 // checks, which cannot present a WebGPU canvas.
 
@@ -41,7 +41,7 @@ async function start(): Promise<void> {
       if (status) status.textContent = message;
     },
   );
-  window.headroomCapture = async (frame, spec = 'fitted', width = 960, field = 0) => {
+  window.headroomCapture = async (frame, spec = 'matched', width = 960, field = 0) => {
     const { preset, ...overrides } = typeof spec === 'string' ? { preset: spec } : spec;
     const options = { ...presetOptions(look, preset), ...overrides };
     const shot = await renderer.capture(frame, options, width, field);

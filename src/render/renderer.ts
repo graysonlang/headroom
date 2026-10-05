@@ -34,12 +34,32 @@ export interface Sizes {
   signal: [number, number];
 }
 
+/** Offscreen pixels while they are mapped: RGBA rows top to bottom, `stride` bytes apart. */
+export type ReadPixels<T> = (
+  pixels: Uint8Array,
+  stride: number,
+  width: number,
+  height: number,
+) => T;
+
 export interface Renderer {
   /**
    * Draw a (possibly fractional) loop frame to the canvas; integer frames are the source's frames.
    * `field` (0 or 1) is the interlaced field this refresh draws.
    */
   draw(frame: number, options: LookOptions, field?: number): Sizes | undefined;
+  /**
+   * Render a frame offscreen at the given width (4:3) and hand its pixels to `use`, which must not
+   * keep them: they are only mapped during the call. Offscreen renders run one at a time and reuse
+   * their output and readback buffers, so a movie export does not allocate per frame.
+   */
+  read<T>(
+    frame: number,
+    options: LookOptions,
+    width: number,
+    field: number,
+    use: ReadPixels<T>,
+  ): Promise<T>;
   /** Render a frame offscreen at the given width (4:3; default 960x720) and read it back. */
   capture(frame: number, options: LookOptions, width?: number, field?: number): Promise<Capture>;
   dispose(): void;
@@ -56,7 +76,7 @@ const CAPTURE_FORMAT: GPUTextureFormat = 'rgba8unorm';
 /**
  * Signal-path resolution in px per source px. Sharp lines want the output resolution; a soft
  * transfer needs no more than puts its narrowest blur at 1.5 px, and the screen pass upsamples the
- * rest of the way (the fitted look runs at 960x720 at any output size). At most 2, which bounds the
+ * rest of the way (the matched look runs at 960x720 at any output size). At most 2, which bounds the
  * transfer's cost: its kernels grow with the resolution.
  */
 export function signalScale(outputScale: number, o: LookOptions): number {
@@ -498,6 +518,72 @@ export async function createRenderer(
 
   let screen: Target | undefined;
   let offscreen: Target | undefined;
+  // The offscreen output texture and its readback buffer, kept while the size holds.
+  let readback:
+    | { width: number; height: number; row: number; texture: GPUTexture; buffer: GPUBuffer }
+    | undefined;
+  let reads: Promise<unknown> = Promise.resolve();
+
+  function destroyReadback(): void {
+    readback?.texture.destroy();
+    readback?.buffer.destroy();
+    readback = undefined;
+  }
+
+  async function readNow<T>(
+    frame: number,
+    options: LookOptions,
+    width: number,
+    field: number,
+    use: ReadPixels<T>,
+  ): Promise<T> {
+    if (disposed || failed) throw new Error('The renderer is not available.');
+    const w = Math.round(width);
+    const h = Math.round((w * 3) / 4);
+    const scale = signalScale(w / SOURCE_WIDTH, options);
+    offscreen = fitTarget(offscreen, w, h, scale, capturePipe, options);
+    writeUniforms(offscreen, frame, options, field);
+    if (!readback || readback.width !== w || readback.height !== h) {
+      destroyReadback();
+      const row = Math.ceil((w * 4) / 256) * 256;
+      readback = {
+        width: w,
+        height: h,
+        row,
+        texture: device.createTexture({
+          size: [w, h],
+          format: CAPTURE_FORMAT,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        }),
+        buffer: device.createBuffer({
+          size: row * h,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        }),
+      };
+    }
+    const { texture, buffer, row } = readback;
+    const encoder = encode(offscreen, texture.createView(), options);
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [w, h]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    try {
+      return use(new Uint8Array(buffer.getMappedRange()), row, w, h);
+    } finally {
+      buffer.unmap();
+    }
+  }
+
+  function read<T>(
+    frame: number,
+    options: LookOptions,
+    width: number,
+    field: number,
+    use: ReadPixels<T>,
+  ): Promise<T> {
+    const run = reads.then(() => readNow(frame, options, width, field, use));
+    reads = run.catch(() => undefined);
+    return run;
+  }
 
   return {
     dispose() {
@@ -505,6 +591,7 @@ export async function createRenderer(
       disposed = true;
       destroyTarget(screen);
       destroyTarget(offscreen);
+      destroyReadback();
       context?.unconfigure();
       device.destroy();
     },
@@ -528,34 +615,15 @@ export async function createRenderer(
       return { output: screen.output, signal: screen.signal };
     },
 
-    async capture(frame, options, width = SOURCE_WIDTH, field = 0) {
-      if (disposed || failed) throw new Error('The renderer is not available.');
-      const w = Math.round(width);
-      const h = Math.round((w * 3) / 4);
-      const scale = signalScale(w / SOURCE_WIDTH, options);
-      offscreen = fitTarget(offscreen, w, h, scale, capturePipe, options);
-      writeUniforms(offscreen, frame, options, field);
-      const output = device.createTexture({
-        size: [w, h],
-        format: CAPTURE_FORMAT,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    read,
+
+    capture(frame, options, width = SOURCE_WIDTH, field = 0) {
+      return read(frame, options, width, field, (pixels, stride, w, h) => {
+        const rgba = new Uint8Array(w * h * 4);
+        for (let y = 0; y < h; y++)
+          rgba.set(pixels.subarray(y * stride, y * stride + w * 4), y * w * 4);
+        return { width: w, height: h, rgba };
       });
-      const row = Math.ceil((w * 4) / 256) * 256;
-      const read = device.createBuffer({
-        size: row * h,
-        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-      });
-      const encoder = encode(offscreen, output.createView(), options);
-      encoder.copyTextureToBuffer({ texture: output }, { buffer: read, bytesPerRow: row }, [w, h]);
-      device.queue.submit([encoder.finish()]);
-      await read.mapAsync(GPUMapMode.READ);
-      const mapped = new Uint8Array(read.getMappedRange());
-      const rgba = new Uint8Array(w * h * 4);
-      for (let y = 0; y < h; y++) rgba.set(mapped.subarray(y * row, y * row + w * 4), y * w * 4);
-      read.unmap();
-      read.destroy();
-      output.destroy();
-      return { width: w, height: h, rgba };
     },
   };
 }
