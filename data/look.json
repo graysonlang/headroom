@@ -1,0 +1,115 @@
+{
+  "look": {
+    "width": 4.1898,
+    "cap": 0.0,
+    "depth_start": 24.1576,
+    "depth_end": 34.2784,
+    "depth_floor": 0.8017,
+    "diagonal": 0.1071,
+    "vertical": -0.0913,
+    "vignette_x": 0.1016,
+    "vignette_y": -0.0612,
+    "vignette_tilt": 0.0755,
+    "luma_core": [
+      2.1657,
+      1.791
+    ],
+    "luma_skirt": 4.9088,
+    "luma_skirt_share": 0.2211,
+    "echo_gain": 0.0297,
+    "echo_offset": 15.4885,
+    "chroma_blur": [
+      4.2656,
+      3.7131
+    ],
+    "chroma_smear": 2.7822,
+    "chroma_shift": 0.8673,
+    "field_ycbcr": [
+      38.099,
+      127.8491,
+      128.3055
+    ],
+    "colors": {
+      "magenta": [
+        174.4891,
+        135.3318,
+        178.5449
+      ],
+      "green": [
+        161.3684,
+        122.4878,
+        42.1575
+      ],
+      "yellow": [
+        227.2786,
+        30.396,
+        147.2839
+      ]
+    },
+    "floor_pitch": 0.9965
+  },
+  "metrics": {
+    "fitFrames": [
+      5,
+      80,
+      150,
+      300,
+      390,
+      520,
+      590,
+      670,
+      900,
+      975,
+      1100,
+      1320,
+      1450,
+      1600,
+      1750,
+      1860
+    ],
+    "heldOutFrames": [
+      40,
+      230,
+      450,
+      640,
+      820,
+      1000,
+      1200,
+      1380,
+      1520,
+      1680,
+      1820,
+      1950
+    ],
+    "fit": {
+      "Y": {
+        "rms": 9.652,
+        "medianAbs": 2.527
+      },
+      "Cb": {
+        "rms": 2.817,
+        "medianAbs": 1.154
+      },
+      "Cr": {
+        "rms": 3.004,
+        "medianAbs": 1.305
+      }
+    },
+    "heldOut": {
+      "Y": {
+        "rms": 9.952,
+        "medianAbs": 2.377
+      },
+      "Cb": {
+        "rms": 2.653,
+        "medianAbs": 1.061
+      },
+      "Cr": {
+        "rms": 3.434,
+        "medianAbs": 1.306
+      }
+    },
+    "seconds": 29
+  },
+  "units": "source pixels at 960x720; Y'CbCr as stored (BT.601, limited range)"
+}

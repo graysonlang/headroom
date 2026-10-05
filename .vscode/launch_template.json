@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug in Chrome",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:{{http}}",
+      "webRoot": "${workspaceFolder}",
+      "sourceMapPathOverrides": { "../*": "${workspaceFolder}/*" },
+      "preLaunchTask": "debug",
+      "postDebugTask": "Kill debug server",
+      "sourceMaps": true,
+      "outFiles": ["${workspaceFolder}/{{outdir}}/*.js"]
+    },
+    {
+      // Attaches to the dedicated Chrome that `npm run dev` launches on this
+      // checkout's derived debug port (--debug-port=auto).
+      "name": "Attach to Chrome",
+      "type": "chrome",
+      "request": "attach",
+      "port": {{debug}},
+      "webRoot": "${workspaceFolder}",
+      "sourceMapPathOverrides": { "../*": "${workspaceFolder}/*" }
+    }
+  ]
+}

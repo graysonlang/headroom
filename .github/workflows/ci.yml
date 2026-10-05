@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Checkout is all this needs. Set explicitly rather than inherited, since the repo default for
+# GITHUB_TOKEN can be read-write.
+permissions:
+  contents: read
+
+jobs:
+  # The four gates from AGENTS.md, in the order a contributor runs them locally (`npm run check`
+  # chains them), cheapest first. Each step runs even if an earlier one failed, so a red run reports
+  # every problem rather than only the first.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - run: npm ci
+
+      - name: Typecheck
+        id: typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        id: lint
+        if: ${{ !cancelled() }}
+        run: npm run lint
+
+      - name: Test
+        id: test
+        if: ${{ !cancelled() }}
+        run: npm test
+
+      - name: Build
+        id: build
+        if: ${{ !cancelled() }}
+        run: npm run build

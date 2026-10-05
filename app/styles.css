@@ -1,0 +1,253 @@
+:root {
+  color-scheme: dark;
+  --bg: #101214;
+  --panel: #171a1d;
+  --line: #2a2f34;
+  --text: #e4e7ea;
+  --muted: #8c959e;
+  --accent: #e07ac0;
+  font:
+    14px / 1.4 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The page fills the window: the view and the panel scroll on their own. */
+.app {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.status {
+  margin: 0;
+  padding: 8px 16px 0;
+  color: var(--muted);
+}
+
+.status.empty {
+  display: none;
+}
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  padding: 16px;
+}
+
+/* The stage sits in the middle of the view; auto margins fall to zero when a fixed size is larger
+   than the view, so it scrolls from its top left corner instead of being cut off. */
+.viewport {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  container-type: size;
+}
+
+.stage {
+  position: relative;
+  flex: none;
+  margin: auto;
+  aspect-ratio: 4 / 3;
+  background: #000;
+  overflow: hidden;
+}
+
+.stage.fit {
+  width: min(100cqw, calc(100cqh * 4 / 3));
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage canvas {
+  image-rendering: auto;
+}
+
+.panel {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.transport {
+  display: grid;
+  grid-template-columns: auto auto auto 1fr;
+  gap: 6px;
+  align-items: center;
+}
+
+.transport .scrubber,
+.readout {
+  grid-column: 1 / -1;
+}
+
+.readout {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+button.icon {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+}
+
+input.frame {
+  justify-self: end;
+  width: 7ch;
+  font: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+input.frame:hover,
+input.frame:focus {
+  border-color: var(--line);
+  background: #22272c;
+}
+
+select {
+  font: inherit;
+  color: var(--text);
+  background: #22272c;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+
+.section {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: #22272c;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+button.on,
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.range {
+  display: grid;
+  grid-template-columns: 96px 1fr 64px;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.range.off {
+  opacity: 0.45;
+}
+
+.range output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+/* Narrow windows stack the panel under the view and scroll as one page. */
+@media (max-width: 860px) {
+  body {
+    overflow: auto;
+  }
+
+  .app {
+    height: auto;
+  }
+
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .viewport {
+    container-type: inline-size;
+  }
+
+  .stage.fit {
+    width: min(100cqw, calc((100vh - 32px) * 4 / 3));
+  }
+
+  .panel {
+    overflow: visible;
+  }
+}
