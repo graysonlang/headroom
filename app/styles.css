@@ -240,6 +240,17 @@ input:disabled {
   height: auto;
 }
 
+.frames {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.frames button {
+  padding: 3px 8px;
+}
+
 /* A popover menu, placed by script under the button that opens it. */
 .menu {
   inset: auto;
@@ -294,17 +305,6 @@ input:disabled {
 
 .export[open] summary::before {
   transform: none;
-}
-
-.frames {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.frames button {
-  padding: 3px 8px;
 }
 
 /* Frame numbers without spin buttons, so four digits fit beside each other; arrow keys still step. */

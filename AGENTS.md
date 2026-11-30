@@ -1,6 +1,6 @@
 # Agent Guidance
 
-How AI coding assistants (Claude, Codex, etc.) work in this repo. This file is about *how to work*; what the project *is* belongs in [README.md](README.md).
+How AI coding assistants (Claude, Codex, etc.) work in this repo. This file is about _how to work_; what the project _is_ belongs in [README.md](README.md).
 
 ## Hard rules
 
@@ -10,7 +10,7 @@ For prose in formatted documents (e.g. Markdown and HTML), don't hard-wrap parag
 
 ### Source character set
 
-Source code files (e.g. `.js`, `.mjs`, `.ts`, `.wgsl`, `.sh`, and the like) and code blocks should only use 7-bit ASCII (bytes 0x00-0x7F), comments and string literals included. No em-dash, en-dash, arrows, multiplication signs, check marks, or smart quotes. Use the low-ASCII equivalent: ` - `, `-`, `->`, `x`, straight quotes. Formatted document (e.g. Markdown/HTML) prose may use non-ASCII freely.
+Source code files (e.g. `.js`, `.mjs`, `.ts`, `.wgsl`, `.sh`, and the like) and code blocks should only use 7-bit ASCII (bytes 0x00-0x7F), comments and string literals included. No em-dash, en-dash, arrows, multiplication signs, check marks, or smart quotes. Use the low-ASCII equivalent: `-`, `->`, `x`, straight quotes. Formatted document (e.g. Markdown/HTML) prose may use non-ASCII freely.
 
 ### Configuration files
 
